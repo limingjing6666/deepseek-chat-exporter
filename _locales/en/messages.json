@@ -3,7 +3,7 @@
     "message": "DeepSeek Chat Exporter"
   },
   "extDescription": {
-    "message": "One-click export of DeepSeek chats (prompts, AI replies, Thinking process & attachments) to Markdown, Clipboard, or PDF. Local-only, zero login required."
+    "message": "Export DeepSeek chats (prompts, replies, Thinking & attachments) to Markdown, Clipboard, or PDF. Local-only, no login."
   },
   "statusChecking": { "message": "Checking..." },
   "statusNotMatched": { "message": "Wrong page" },
