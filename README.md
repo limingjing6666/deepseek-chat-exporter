@@ -4,13 +4,13 @@
 
 # DeepSeek Chat Exporter
 
-**一键将 DeepSeek 网页端完整对话（含深度思考过程与附件链接）导出为纯净 Markdown**
+**一键将 DeepSeek 网页端完整对话（含深度思考过程与附件链接）导出为 Markdown、剪贴板或 PDF**
 
 [![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge%20Add--ons-DeepSeek%20Chat%20Exporter-0078D7?style=flat-square&logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/gjcnegdbpdngedmopbdnkodhnlplnmmf)
-[![Version](https://img.shields.io/badge/Version-v2.3.0-4D6BFE?style=flat-square)](./manifest.json)
+[![Version](https://img.shields.io/badge/Version-v2.4.0-4D6BFE?style=flat-square)](./manifest.json)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-10B981?style=flat-square)](./manifest.json)
 [![Local Only](https://img.shields.io/badge/Privacy-100%25%20Local-0EA5E9?style=flat-square)](./PRIVACY.md)
-[![E2E Tested](https://img.shields.io/badge/Edge%20E2E-Passing-22C55E?style=flat-square)](./tests/edge-e2e.test.js)
+[![E2E Tested](https://img.shields.io/badge/Edge%20E2E-40%20Checks%20Passing-22C55E?style=flat-square)](./tests/edge-e2e.test.js)
 
 [效果预览](#-效果预览) · [为什么需要它](#-为什么需要它) · [典型用途](#-典型用途) · [安装与使用](#-安装与使用) · [工作原理](#-工作原理) · [隐私与安全](#-隐私与安全)
 
@@ -65,7 +65,12 @@
 - **双通道采集，兼顾完整性与可用性**
   - **API 直取模式（主通道）**：读取本地页面会话标识并请求历史消息接口，1 秒内拉取完整对话，不错过折叠历史。
   - **DOM 滚动兜底（备选通道）**：面对未登录分享页等无法直连 API 的场景时，自动滚动列表并提取可见内容。
-- **容错解析器（v2.3.0）**  
+- **多种快捷输出 & 轻量筛选（v2.4.0）**
+  - **下载 `.md` / 一键复制 Markdown / 打印导出 PDF**：支持直接写入剪贴板粘贴进 Obsidian/Notion，或复用矢量排版调起浏览器原生「另存为 PDF」。
+  - **内容筛选开关**：可随时切换是否 **包含思考过程（Thinking）** 以及 **仅导出 AI 回答**（跳过用户提问），配置本地自动记住。
+  - **页面悬浮入口（Shadow DOM 隔离）**：DeepSeek 对话页右上角常驻带「导出」文字的极简鲸鱼胶囊按钮（支持自由拖动并自动隐藏于登录页），无需频繁点击浏览器工具栏。
+  - **中英文双语界面**：内置 `_locales`（简体中文 & English），自动跟随浏览器语言。
+- **容错解析器（v2.3.0+）**  
   不依赖脆弱的固定消息 `type` 白名单，兼容多种 `fragments` 与字段结构，避免平台前端微调导致用户提问丢失。
 - **极简权限与纯本地处理**  
   仅申请最小必要权限（`activeTab` 与 `https://chat.deepseek.com/*`），无后台常驻脚本、无远程代码、不向任何第三方服务器上传数据。
@@ -158,10 +163,11 @@ flowchart LR
 ### 项目结构
 
 ```text
-├── manifest.json          # MV3 扩展清单（v2.3.0）
-├── content.js             # 内容脚本：双通道采集、容错解析与 Markdown 渲染
+├── manifest.json          # MV3 扩展清单（v2.4.0）
+├── _locales/              # 中英文双语国际化资源 (zh_CN / en)
+├── content.js             # 内容脚本：双通道采集、过滤、打印PDF与悬浮入口
 ├── popup.html             # 扩展弹窗界面（浅色 / 深色主题自适应）
-├── popup.js               # 弹窗状态检测、消息通信与反馈逻辑
+├── popup.js               # 弹窗状态检测、复制剪贴板与选项持久化逻辑
 ├── icon16.png             # 工具栏图标 (16×16)
 ├── icon48.png             # 扩展管理图标 (48×48)
 ├── icon128.png            # 商店与弹窗图标 (128×128)

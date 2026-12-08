@@ -1,0 +1,63 @@
+{
+  "extName": {
+    "message": "DeepSeek Chat Exporter"
+  },
+  "extDescription": {
+    "message": "One-click export of DeepSeek chats (prompts, AI replies, Thinking process & attachments) to Markdown, Clipboard, or PDF. Local-only, zero login required."
+  },
+  "statusChecking": { "message": "Checking..." },
+  "statusNotMatched": { "message": "Wrong page" },
+  "statusNotReady": { "message": "Not ready" },
+  "statusApiReady": { "message": "API Ready" },
+  "statusDomMode": { "message": "DOM Mode" },
+  "statusConnError": { "message": "Conn error" },
+  "statusDone": { "message": "Exported" },
+  "statusCopied": { "message": "Copied" },
+  "statusFailed": { "message": "Failed" },
+
+  "channelWrongPage": { "message": "Open a chat.deepseek.com conversation page first" },
+  "channelNotReady": { "message": "No conversation detected. Open a chat or refresh the page" },
+  "channelConnError": { "message": "Cannot reach page script. Please refresh DeepSeek and retry" },
+  "channelApi": { "message": "API direct mode · Full chat & Thinking export" },
+  "channelDom": { "message": "DOM fallback mode · Early replies may be missing; login recommended" },
+
+  "btnDownloadMd": { "message": "Download Markdown" },
+  "descMdApi": { "message": "Full messages, Thinking process & duration" },
+  "descMdDom": { "message": "DOM fallback; early replies may be omitted" },
+  "btnCopyMd": { "message": "Copy Markdown" },
+  "btnExportPdf": { "message": "Print / PDF" },
+
+  "optIncludeThinking": { "message": "Include Thinking process" },
+  "optAiOnly": { "message": "AI replies only" },
+  "optFloatingBtn": { "message": "Floating export button on page" },
+
+  "progressExportMd": { "message": "Exporting Markdown..." },
+  "progressCopyMd": { "message": "Copying Markdown..." },
+  "progressExportPdf": { "message": "Preparing print preview (PDF)..." },
+  "progressDebug": { "message": "Collecting raw debug data..." },
+
+  "footScope": { "message": "chat.deepseek.com only" },
+  "btnDebug": { "message": "Debug JSON" },
+  "btnDebugTitle": { "message": "Export raw API response & parse preview for troubleshooting" },
+
+  "resExported": { "message": "Exported $1 messages", "placeholders": { "1": { "content": "$1" } } },
+  "resCopied": { "message": "Copied $1 messages to clipboard", "placeholders": { "1": { "content": "$1" } } },
+  "resPdfOpened": { "message": "Opened print dialog ($1 messages) — choose \"Save as PDF\"", "placeholders": { "1": { "content": "$1" } } },
+  "resRoleSplit": { "message": " (User $1 / AI $2)", "placeholders": { "1": { "content": "$1" }, "2": { "content": "$2" } } },
+  "resAiOnlyTag": { "message": " (AI only)" },
+  "resUserZeroHint": { "message": "No user messages captured. Use \"Debug JSON\" below to inspect API fields" },
+  "resDebugExported": { "message": "Exported raw debug data ($1 messages)", "placeholders": { "1": { "content": "$1" } } },
+  "resDebugHint": { "message": "Share this JSON with the developer to diagnose API format changes" },
+  "errComm": { "message": "Communication error: $1", "placeholders": { "1": { "content": "$1" } } },
+  "errCopy": { "message": "Clipboard write failed: $1", "placeholders": { "1": { "content": "$1" } } },
+
+  "fabTooltip": { "message": "DeepSeek Chat Exporter (drag to move)" },
+  "fabPillText": { "message": "Export" },
+  "fabCopyMd": { "message": "Copy Markdown" },
+  "fabDownloadMd": { "message": "Download .md" },
+  "fabExportPdf": { "message": "Print / PDF" },
+  "fabHide": { "message": "Hide floating button" },
+  "fabToastCopied": { "message": "Copied $1 messages as Markdown", "placeholders": { "1": { "content": "$1" } } },
+  "fabToastExported": { "message": "Exported $1", "placeholders": { "1": { "content": "$1" } } },
+  "fabToastPdf": { "message": "Print / Save as PDF opened" }
+}

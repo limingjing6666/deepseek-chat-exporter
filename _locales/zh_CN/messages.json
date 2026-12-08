@@ -1,0 +1,63 @@
+{
+  "extName": {
+    "message": "DeepSeek Chat Exporter"
+  },
+  "extDescription": {
+    "message": "一键导出 DeepSeek 完整聊天记录（含提问、AI回复、思考过程与附件链接）为 Markdown 或 PDF，纯本地处理无需额外登录。"
+  },
+  "statusChecking": { "message": "检测中..." },
+  "statusNotMatched": { "message": "未匹配页面" },
+  "statusNotReady": { "message": "页面未就绪" },
+  "statusApiReady": { "message": "API 就绪" },
+  "statusDomMode": { "message": "DOM 模式" },
+  "statusConnError": { "message": "连接失败" },
+  "statusDone": { "message": "导出完成" },
+  "statusCopied": { "message": "已复制" },
+  "statusFailed": { "message": "导出失败" },
+
+  "channelWrongPage": { "message": "请先打开 chat.deepseek.com 对话页面" },
+  "channelNotReady": { "message": "未检测到对话内容，请进入具体对话或刷新重试" },
+  "channelConnError": { "message": "无法连接页面脚本，请刷新 DeepSeek 页面后重试" },
+  "channelApi": { "message": "API 直取模式 · 完整导出对话与思考过程" },
+  "channelDom": { "message": "DOM 兜底模式 · 早期 AI 回复可能缺失，建议登录" },
+
+  "btnDownloadMd": { "message": "导出 Markdown" },
+  "descMdApi": { "message": "含对话正文、思考过程与耗时" },
+  "descMdDom": { "message": "DOM 兜底采集，可能缺失部分回复" },
+  "btnCopyMd": { "message": "复制 Markdown" },
+  "btnExportPdf": { "message": "打印 / PDF" },
+
+  "optIncludeThinking": { "message": "包含思考过程 (Thinking)" },
+  "optAiOnly": { "message": "仅导出 AI 回答" },
+  "optFloatingBtn": { "message": "页面悬浮导出按钮" },
+
+  "progressExportMd": { "message": "正在导出 Markdown..." },
+  "progressCopyMd": { "message": "正在复制 Markdown..." },
+  "progressExportPdf": { "message": "正在生成打印预览 (PDF)..." },
+  "progressDebug": { "message": "正在收集原始数据结构..." },
+
+  "footScope": { "message": "仅限 chat.deepseek.com" },
+  "btnDebug": { "message": "导出原始数据" },
+  "btnDebugTitle": { "message": "导出 API 原始响应和解析结果，用于排查采集异常" },
+
+  "resExported": { "message": "已导出 $1 条消息", "placeholders": { "1": { "content": "$1" } } },
+  "resCopied": { "message": "已复制 $1 条消息到剪贴板", "placeholders": { "1": { "content": "$1" } } },
+  "resPdfOpened": { "message": "已调起打印预览（$1 条消息），可选择「另存为 PDF」", "placeholders": { "1": { "content": "$1" } } },
+  "resRoleSplit": { "message": "（用户 $1 / AI $2）", "placeholders": { "1": { "content": "$1" }, "2": { "content": "$2" } } },
+  "resAiOnlyTag": { "message": "（仅 AI 回复）" },
+  "resUserZeroHint": { "message": "未采集到任何用户消息，可点右下角「导出原始数据」排查" },
+  "resDebugExported": { "message": "已导出原始数据（消息 $1 条）", "placeholders": { "1": { "content": "$1" } } },
+  "resDebugHint": { "message": "可将此 JSON 文件发给开发者以精确定位字段变化" },
+  "errComm": { "message": "通信异常：$1", "placeholders": { "1": { "content": "$1" } } },
+  "errCopy": { "message": "写入剪贴板失败：$1", "placeholders": { "1": { "content": "$1" } } },
+
+  "fabTooltip": { "message": "DeepSeek 导出助手（可拖动位置）" },
+  "fabPillText": { "message": "导出" },
+  "fabCopyMd": { "message": "复制 Markdown" },
+  "fabDownloadMd": { "message": "下载 .md 文件" },
+  "fabExportPdf": { "message": "打印 / 导出 PDF" },
+  "fabHide": { "message": "隐藏悬浮按钮" },
+  "fabToastCopied": { "message": "已复制 $1 条消息为 Markdown", "placeholders": { "1": { "content": "$1" } } },
+  "fabToastExported": { "message": "已导出 $1", "placeholders": { "1": { "content": "$1" } } },
+  "fabToastPdf": { "message": "已打开打印 / 另存为 PDF" }
+}

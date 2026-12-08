@@ -1,12 +1,76 @@
 // ============================================================
-// DeepSeek Chat Exporter — Content Script v2.3
+// DeepSeek Chat Exporter — Content Script v2.4.0
 // v2.1: 适配 DeepSeek 新版 fragments 格式
 // v2.2: 导出文件附件（图片/文件）
 // v2.3: 修复「用户消息丢失」——fragments 解析改为容错式，不再依赖 type 白名单
+// v2.4: 支持复制 Markdown、打印导出 PDF、思考/仅AI过滤、中英文双语与页面悬浮入口
 // 核心：API 直取（完整）+ DOM 滚动（兜底）
 // ============================================================
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
+
+function t(key, subs, fallback) {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getMessage === 'function') {
+      const msg = chrome.i18n.getMessage(key, subs);
+      if (msg) return msg;
+    }
+  } catch {}
+  return fallback !== undefined ? fallback : key;
+}
+
+function isZhUI() {
+  try {
+    const lang = (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getUILanguage === 'function')
+      ? chrome.i18n.getUILanguage()
+      : (typeof navigator !== 'undefined' ? navigator.language : 'zh-CN');
+    return String(lang || 'zh-CN').toLowerCase().startsWith('zh');
+  } catch {
+    return true;
+  }
+}
+
+const OPTS_KEY = 'ds_exporter_opts';
+const FAB_HIDDEN_KEY = 'ds_exporter_fab_hidden';
+
+function normalizeOptions(raw) {
+  return {
+    includeThinking: raw?.includeThinking !== false,
+    aiOnly: !!raw?.aiOnly,
+  };
+}
+
+function loadPageOptions() {
+  try {
+    const raw = localStorage.getItem(OPTS_KEY);
+    return normalizeOptions(raw ? JSON.parse(raw) : {});
+  } catch {
+    return normalizeOptions({});
+  }
+}
+
+function savePageOptions(raw) {
+  const opts = normalizeOptions(raw);
+  try {
+    localStorage.setItem(OPTS_KEY, JSON.stringify(opts));
+  } catch {}
+  return opts;
+}
+
+function isFloatingHidden() {
+  try {
+    return localStorage.getItem(FAB_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setFloatingHidden(hidden) {
+  try {
+    if (hidden) localStorage.setItem(FAB_HIDDEN_KEY, '1');
+    else localStorage.removeItem(FAB_HIDDEN_KEY);
+  } catch {}
+}
 
 // ---- 1. 配置 ----
 
@@ -463,16 +527,58 @@ async function collectMessages() {
 
 // ---- 7. 格式渲染 ----
 
+function applyExportOptions(result, rawOpts) {
+  const opts = normalizeOptions(rawOpts);
+  const rawUserCount = result.userCount ?? result.messages.filter(m => !m.isAi).length;
+
+  let messages = result.messages.map(m => ({ ...m }));
+  if (opts.aiOnly) {
+    messages = messages.filter(m => m.isAi);
+  }
+  if (!opts.includeThinking) {
+    messages = messages.map(m => {
+      const next = { ...m };
+      delete next.thinking;
+      delete next.thinkingSecs;
+      return next;
+    });
+  }
+
+  const userCount = messages.filter(m => !m.isAi).length;
+  const aiCount = messages.length - userCount;
+
+  return {
+    ...result,
+    messages,
+    userCount,
+    aiCount,
+    rawUserCount,
+    options: opts,
+  };
+}
+
 function toMarkdown(result) {
   const { title, messages, source } = result;
-  if (!messages.length) return `# ${title}\n\n> 无消息内容`;
+  const zh = isZhUI();
+  if (!messages.length) return `# ${title}\n\n> ${zh ? '无消息内容' : 'No messages found'}`;
+
+  const timeStr = new Date().toLocaleString(zh ? 'zh-CN' : 'en-US', zh ? { timeZone: 'Asia/Shanghai' } : undefined);
+  const channelStr = source === 'api'
+    ? (zh ? 'API（完整）' : 'API (Full)')
+    : (zh ? 'DOM（可能不完整）' : 'DOM (May be incomplete)');
 
   let md = `# ${title}\n\n`;
-  md += `> 导出时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}\n`;
-  md += `> 消息总数：${messages.length} 条 | 采集通道：${source === 'api' ? 'API（完整）' : 'DOM（可能不完整）'}\n\n---\n\n`;
+  md += zh
+    ? `> 导出时间：${timeStr}\n> 消息总数：${messages.length} 条 | 采集通道：${channelStr}\n\n---\n\n`
+    : `> Exported: ${timeStr}\n> Messages: ${messages.length} | Source: ${channelStr}\n\n---\n\n`;
 
   for (const m of messages) {
-    md += `### ${m.isAi ? '🤖 AI' : '👤 用户'} · 第 ${m.id} 条\n\n`;
+    const roleHeading = m.isAi
+      ? (zh ? '🤖 AI' : '🤖 Assistant')
+      : (zh ? '👤 用户' : '👤 User');
+    md += zh
+      ? `### ${roleHeading} · 第 ${m.id} 条\n\n`
+      : `### ${roleHeading} · #${m.id}\n\n`;
 
     // 附件
     if (m.files && m.files.length > 0) {
@@ -482,7 +588,7 @@ function toMarkdown(result) {
           md += `📷 **${f.name}**${sizeStr}${f.width && f.height ? ` ${f.width}×${f.height}` : ''}\n\n`;
           md += `![${f.name}](${f.url})\n\n`;
         } else if (f.url) {
-          md += `📎 **${f.name}**${sizeStr} — [下载](${f.url})\n\n`;
+          md += `📎 **${f.name}**${sizeStr} — [${zh ? '下载' : 'Download'}](${f.url})\n\n`;
         } else {
           md += `📎 **${f.name}**${sizeStr}\n\n`;
         }
@@ -490,7 +596,10 @@ function toMarkdown(result) {
     }
 
     if (m.thinking) {
-      md += `> **💭 ${m.thinkingSecs ? `思考 ${m.thinkingSecs.toFixed(1)} 秒` : '思考过程'}：**\n>\n`;
+      const thinkTitle = m.thinkingSecs
+        ? (zh ? `思考 ${m.thinkingSecs.toFixed(1)} 秒` : `Thinking (${m.thinkingSecs.toFixed(1)}s)`)
+        : (zh ? '思考过程' : 'Thinking Process');
+      md += `> **💭 ${thinkTitle}：**\n>\n`;
       for (const line of m.thinking.split('\n')) md += `> ${line}\n`;
       md += `>\n\n`;
     }
@@ -499,7 +608,9 @@ function toMarkdown(result) {
     if (m.thinkingSecs) md += `*⏱️ ${m.thinkingSecs.toFixed(1)}s*\n\n`;
     md += '---\n\n';
   }
-  md += `*由 DeepSeek Chat Exporter v${VERSION} 导出 · ${source === 'api' ? '完整版' : 'DOM版（可能缺失早期AI回复）'}*\n`;
+  md += zh
+    ? `*由 DeepSeek Chat Exporter v${VERSION} 导出 · ${source === 'api' ? '完整版' : 'DOM版（可能缺失早期AI回复）'}*\n`
+    : `*Exported by DeepSeek Chat Exporter v${VERSION} · ${source === 'api' ? 'Full API' : 'DOM Fallback'}*\n`;
   return md;
 }
 
@@ -935,6 +1046,19 @@ body {
 }
 
 @media print {
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-sub: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --text-sub: #334155;
+    --text-muted: #64748b;
+    --code-bg: #f8fafc;
+    --code-fg: #0f172a;
+    --inline-bg: #f1f5f9;
+    --shadow: none;
+  }
   body { background: #fff; color: #000; }
   .container { max-width: 100%; padding: 0; }
   .header, .msg { box-shadow: none; break-inside: avoid-page; }
@@ -996,11 +1120,93 @@ function downloadString(content, filename, mime) {
   return filename;
 }
 
-async function exportChat(format = 'markdown') {
+function triggerPrintPDF(html) {
+  const existing = document.getElementById('ds-exporter-print-frame');
+  if (existing) existing.remove();
+
+  const iframe = document.createElement('iframe');
+  iframe.id = 'ds-exporter-print-frame';
+  iframe.style.cssText = 'position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px;';
+  iframe.onload = () => {
+    setTimeout(() => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) return;
+        win.addEventListener('afterprint', () => {
+          setTimeout(() => iframe.remove(), 300);
+        }, { once: true });
+        win.focus();
+        win.print();
+      } catch (e) {
+        console.warn('[DS Exporter] Print error:', e);
+      }
+    }, 100);
+  };
+  iframe.srcdoc = html;
+  document.body.appendChild(iframe);
+}
+
+async function copyTextInPage(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {}
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (!ok) throw new Error('Clipboard unavailable');
+}
+
+async function exportChat(format = 'markdown', rawOptions = {}) {
   if (format === 'debug') return exportRawDebug();
 
   try {
-    const result = await collectMessages();
+    const rawResult = await collectMessages();
+    const result = applyExportOptions(rawResult, rawOptions);
+
+    // 合并通道级警告 + 采集自检警告（仅 AI 模式不把 rawUserCount 视为警告，rawUserCount === 0 才报）
+    const warnings = [];
+    if (result.source === 'dom') warnings.push(isZhUI() ? 'DOM 通道：早期 AI 回复可能缺失' : 'DOM fallback: early AI replies may be missing');
+    if (result.warning) warnings.push(result.warning);
+    const warning = warnings.length ? warnings.join('；') : undefined;
+
+    if (format === 'copy') {
+      const content = toMarkdown(result);
+      return {
+        success: true,
+        format: 'copy',
+        content,
+        count: result.messages.length,
+        userCount: result.userCount,
+        aiCount: result.aiCount,
+        rawUserCount: result.rawUserCount,
+        aiOnly: result.options.aiOnly,
+        source: result.source,
+        warning,
+      };
+    }
+
+    if (format === 'pdf') {
+      const html = await toHTML(result);
+      triggerPrintPDF(html);
+      return {
+        success: true,
+        format: 'pdf',
+        count: result.messages.length,
+        userCount: result.userCount,
+        aiCount: result.aiCount,
+        rawUserCount: result.rawUserCount,
+        aiOnly: result.options.aiOnly,
+        source: result.source,
+        warning,
+      };
+    }
 
     const safeTitle = safeFilename(result.title);
 
@@ -1018,23 +1224,17 @@ async function exportChat(format = 'markdown') {
       mime
     );
 
-    const userCount = result.userCount ?? result.messages.filter(m => !m.isAi).length;
-    const aiCount = result.aiCount ?? (result.messages.length - userCount);
-
-    // 合并通道级警告 + 采集自检警告
-    const warnings = [];
-    if (result.source === 'dom') warnings.push('DOM 通道：早期 AI 回复可能缺失');
-    if (result.warning) warnings.push(result.warning);
-
     return {
       success: true,
       count: result.messages.length,
-      userCount,
-      aiCount,
+      userCount: result.userCount,
+      aiCount: result.aiCount,
+      rawUserCount: result.rawUserCount,
+      aiOnly: result.options.aiOnly,
       source: result.source,
       format,
       filename,
-      warning: warnings.length ? warnings.join('；') : undefined,
+      warning,
     };
   } catch (err) {
     console.error('[DS Exporter] 导出失败:', err);
@@ -1198,8 +1398,608 @@ function getStatus() {
     visibleCount: domCount,
     hasToken: !!token,
     hasSessionId: !!sessionId,
+    floatingVisible: !isFloatingHidden(),
     url: location.href,
   };
+}
+
+// ---- 9b. 页面内悬浮快捷入口（Shadow DOM 隔离）----
+
+const FAB_POS_KEY = 'ds_exporter_fab_pos';
+let floatingHost = null;
+
+function isSignInRoute() {
+  try {
+    return typeof location !== 'undefined' && /^\/sign_in\b/.test(location.pathname || '');
+  } catch {
+    return false;
+  }
+}
+
+function shouldShowFloatingWidget() {
+  return !isFloatingHidden() && !isSignInRoute();
+}
+
+function updateFloatingDisplay() {
+  if (!floatingHost) return;
+  floatingHost.style.display = shouldShowFloatingWidget() ? 'block' : 'none';
+}
+
+function setFloatingWidgetVisible(visible) {
+  setFloatingHidden(!visible);
+  if (visible && !floatingHost) {
+    initFloatingWidget();
+  }
+  updateFloatingDisplay();
+}
+
+function loadFabPosition() {
+  try {
+    const raw = localStorage.getItem(FAB_POS_KEY);
+    if (!raw) return null;
+    const pos = JSON.parse(raw);
+    if (typeof pos?.left === 'number' && typeof pos?.top === 'number') return pos;
+  } catch {}
+  return null;
+}
+
+function saveFabPosition(left, top) {
+  try {
+    localStorage.setItem(FAB_POS_KEY, JSON.stringify({ left: Math.round(left), top: Math.round(top) }));
+  } catch {}
+}
+
+function applyFabPosition(host, pos) {
+  if (!pos) {
+    host.style.top = '58px';
+    host.style.right = '24px';
+    host.style.left = 'auto';
+    host.style.bottom = 'auto';
+    return;
+  }
+  const maxL = Math.max(8, (window.innerWidth || 1200) - 120);
+  const maxT = Math.max(8, (window.innerHeight || 800) - 48);
+  host.style.left = `${Math.min(Math.max(8, pos.left), maxL)}px`;
+  host.style.top = `${Math.min(Math.max(8, pos.top), maxT)}px`;
+  host.style.right = 'auto';
+  host.style.bottom = 'auto';
+}
+
+function isPageDark() {
+  try {
+    if (document.documentElement?.classList?.contains('dark') || document.body?.classList?.contains('dark')) {
+      return true;
+    }
+    const bg = document.body ? getComputedStyle(document.body).backgroundColor : '';
+    const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    if (m) {
+      const lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+      if (lum < 0.45) return true;
+      if (lum > 0.65) return false;
+    }
+    return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function initFloatingWidget() {
+  if (typeof document === 'undefined' || !document.body || typeof document.body.attachShadow !== 'function') {
+    return;
+  }
+  if (floatingHost || document.getElementById('ds-exporter-fab-root')) return;
+
+  const host = document.createElement('div');
+  host.id = 'ds-exporter-fab-root';
+  host.style.cssText = 'position:fixed;z-index:2147483640;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;';
+  applyFabPosition(host, loadFabPosition());
+  host.style.display = shouldShowFloatingWidget() ? 'block' : 'none';
+
+  const shadow = host.attachShadow({ mode: 'open' });
+  const zh = isZhUI();
+  const labels = {
+    tooltip: t('fabTooltip', undefined, zh ? 'DeepSeek 导出助手（可拖动位置）' : 'DeepSeek Chat Exporter (drag to move)'),
+    pill: t('fabPillText', undefined, zh ? '导出' : 'Export'),
+    copy: t('fabCopyMd', undefined, zh ? '复制 Markdown' : 'Copy Markdown'),
+    copySub: zh ? '直接粘贴到 Obsidian / Notion' : 'Paste into Obsidian / Notion',
+    download: t('fabDownloadMd', undefined, zh ? '下载 .md 文件' : 'Download .md'),
+    downloadSub: zh ? '完整保存对话与思考记录' : 'Save conversation locally',
+    pdf: t('fabExportPdf', undefined, zh ? '打印 / 导出 PDF' : 'Print / PDF'),
+    pdfSub: zh ? '矢量白底排版预览' : 'Clean print-ready layout',
+    hide: t('fabHide', undefined, zh ? '隐藏悬浮按钮' : 'Hide floating button'),
+    optThink: zh ? '含思考' : 'Thinking',
+    optAi: zh ? '仅 AI' : 'AI only',
+  };
+
+  shadow.innerHTML = `
+<style>
+  :host { all: initial; }
+  .wrap {
+    --fab-bg: rgba(255, 255, 255, 0.88);
+    --fab-bg-hover: rgba(255, 255, 255, 0.96);
+    --fab-border: rgba(77, 107, 254, 0.28);
+    --fab-border-hover: rgba(77, 107, 254, 0.55);
+    --fab-fg: #0f172a;
+    --fab-shadow: 0 6px 20px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+    --menu-bg: rgba(255, 255, 255, 0.94);
+    --menu-border: rgba(226, 232, 240, 0.9);
+    --menu-shadow: 0 18px 42px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
+    --item-hover: rgba(77, 107, 254, 0.08);
+    --sub-fg: #64748b;
+    --sep: rgba(148, 163, 184, 0.2);
+    --chip-bg: rgba(148, 163, 184, 0.14);
+    --chip-fg: #475569;
+    --chip-on-bg: rgba(77, 107, 254, 0.14);
+    --chip-on-fg: #3b5bdb;
+    --chip-on-border: rgba(77, 107, 254, 0.35);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap.dark {
+    --fab-bg: rgba(26, 30, 41, 0.86);
+    --fab-bg-hover: rgba(34, 39, 54, 0.95);
+    --fab-border: rgba(129, 140, 248, 0.28);
+    --fab-border-hover: rgba(129, 140, 248, 0.58);
+    --fab-fg: #f1f5f9;
+    --fab-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --menu-bg: rgba(24, 28, 38, 0.94);
+    --menu-border: rgba(255, 255, 255, 0.10);
+    --menu-shadow: 0 20px 48px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --item-hover: rgba(99, 130, 255, 0.14);
+    --sub-fg: #94a3b8;
+    --sep: rgba(255, 255, 255, 0.08);
+    --chip-bg: rgba(255, 255, 255, 0.06);
+    --chip-fg: #94a3b8;
+    --chip-on-bg: rgba(91, 123, 255, 0.22);
+    --chip-on-fg: #a5b4fc;
+    --chip-on-border: rgba(129, 140, 248, 0.42);
+  }
+
+  /* -- Trigger Pill -- */
+  .fab {
+    height: 36px;
+    padding: 0 12px 0 7px;
+    border-radius: 999px;
+    border: 1px solid var(--fab-border);
+    background: var(--fab-bg);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    color: var(--fab-fg);
+    box-shadow: var(--fab-shadow);
+    cursor: grab;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.1px;
+    user-select: none;
+    transition: transform .16s cubic-bezier(.2,.8,.2,1), border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+  }
+  .fab:hover {
+    background: var(--fab-bg-hover);
+    border-color: var(--fab-border-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 26px rgba(77, 107, 254, 0.22), var(--fab-shadow);
+  }
+  .fab:active { cursor: grabbing; transform: scale(0.97); }
+
+  .fab-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #5b7bff 0%, #3451e6 100%);
+    box-shadow: 0 2px 6px rgba(52, 81, 230, 0.36);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .fab-badge svg.whale { width: 15px; height: 15px; }
+  .fab-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+    border: 1.5px solid #ffffff;
+  }
+  .wrap.dark .fab-dot { border-color: #1a1e29; }
+
+  .fab svg.chev {
+    width: 12px;
+    height: 12px;
+    color: var(--sub-fg);
+    flex-shrink: 0;
+    transition: transform .18s ease, color .16s ease;
+  }
+  .fab.open svg.chev { transform: rotate(180deg); color: #5b7bff; }
+
+  /* -- Popover Panel -- */
+  .menu {
+    display: none;
+    flex-direction: column;
+    width: 236px;
+    padding: 8px;
+    margin-top: 8px;
+    border-radius: 16px;
+    background: var(--menu-bg);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid var(--menu-border);
+    box-shadow: var(--menu-shadow);
+    color: var(--fab-fg);
+    transform-origin: top right;
+  }
+  .menu.open {
+    display: flex;
+    animation: dsPopIn .16s cubic-bezier(.16, 1, .3, 1);
+  }
+  @keyframes dsPopIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 6px 8px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--sep);
+  }
+  .menu-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sub-fg);
+    letter-spacing: 0.2px;
+  }
+  .ch-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+  }
+  .ch-dot.dom {
+    background: #f59e0b;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+  }
+  .ch-dot.none {
+    background: #64748b;
+    box-shadow: none;
+  }
+  .hide-btn {
+    border: none;
+    background: transparent;
+    color: var(--sub-fg);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    transition: background-color .12s, color .12s;
+  }
+  .hide-btn:hover { background: var(--item-hover); color: var(--fab-fg); }
+  .hide-btn svg { width: 11px; height: 11px; }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 8px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .12s ease, transform .1s ease;
+  }
+  .item:hover:not(:disabled) { background: var(--item-hover); }
+  .item:active:not(:disabled) { transform: scale(0.985); }
+  .item:disabled { opacity: .5; cursor: wait; }
+
+  .item-ic {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .item-ic svg { width: 15px; height: 15px; }
+  .ic-copy { background: rgba(77, 107, 254, 0.14); color: #5b7bff; }
+  .ic-md   { background: rgba(16, 185, 129, 0.14); color: #10b981; }
+  .ic-pdf  { background: rgba(14, 165, 233, 0.14); color: #38bdf8; }
+
+  .item-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .item-title { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+  .item-sub { font-size: 10.5px; color: var(--sub-fg); line-height: 1.25; }
+
+  .menu-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 4px 2px;
+    margin-top: 4px;
+    border-top: 1px solid var(--sep);
+  }
+  .chip {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--chip-bg);
+    color: var(--chip-fg);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: all .14s ease;
+  }
+  .chip.on {
+    background: var(--chip-on-bg);
+    color: var(--chip-on-fg);
+    border-color: var(--chip-on-border);
+  }
+  .chip-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .65;
+  }
+  .chip.on .chip-dot { opacity: 1; }
+
+  /* -- Toast -- */
+  .toast {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: #fff;
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    white-space: nowrap;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toast.show { display: inline-flex; animation: dsPopIn .15s ease; }
+  .toast.ok  { background: rgba(6, 95, 70, 0.94); border-color: rgba(110, 231, 183, 0.35); }
+  .toast.err { background: rgba(153, 27, 27, 0.94); border-color: rgba(252, 165, 165, 0.35); }
+</style>
+<div class="wrap" id="dsWrap">
+  <button type="button" class="fab" id="dsFabBtn" title="${labels.tooltip}">
+    <span class="fab-badge" aria-hidden="true">
+      <svg class="whale" viewBox="0 0 32 32" fill="none">
+        <path d="M26.5 16.2c0-4.4-3.7-7.2-8.2-7.2-3.7 0-6.2 1.8-7.9 4.2-.8 1.2-1.8 1.4-2.5.4-.7-1-.6-2.8-2.2-3.4-.9-.3-1.5.5-1.1 1.7.4 1.1.9 1.9 1.6 2.5-1 .4-1.8 1.3-1.4 2.2.3.7 1.3.7 2.4.1.7-.4 1.3-.3 1.7.5 1.3 2.8 4.4 4.6 8.3 4.6 5.2 0 9.3-2.5 9.3-5.6Z" fill="#ffffff"/>
+        <circle cx="21.5" cy="14.2" r="1.15" fill="#3451e6"/>
+      </svg>
+      <span class="fab-dot"></span>
+    </span>
+    <span class="fab-label">${labels.pill}</span>
+    <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+  </button>
+
+  <div class="menu" id="dsMenu">
+    <div class="menu-head">
+      <span class="menu-title">
+        <span class="ch-dot" id="dsChDot"></span>
+        <span>DeepSeek Exporter</span>
+      </span>
+      <button type="button" class="hide-btn" data-act="hide" title="${labels.hide}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <button type="button" class="item" data-act="copy">
+      <span class="item-ic ic-copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
+      <span class="item-text">
+        <span class="item-title">${labels.copy}</span>
+        <span class="item-sub">${labels.copySub}</span>
+      </span>
+    </button>
+
+    <button type="button" class="item" data-act="markdown">
+      <span class="item-ic ic-md"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></span>
+      <span class="item-text">
+        <span class="item-title">${labels.download}</span>
+        <span class="item-sub">${labels.downloadSub}</span>
+      </span>
+    </button>
+
+    <button type="button" class="item" data-act="pdf">
+      <span class="item-ic ic-pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></span>
+      <span class="item-text">
+        <span class="item-title">${labels.pdf}</span>
+        <span class="item-sub">${labels.pdfSub}</span>
+      </span>
+    </button>
+
+    <div class="menu-filters">
+      <button type="button" class="chip" id="dsChipThink"><span class="chip-dot"></span><span>${labels.optThink}</span></button>
+      <button type="button" class="chip" id="dsChipAi"><span class="chip-dot"></span><span>${labels.optAi}</span></button>
+    </div>
+  </div>
+
+  <div class="toast" id="dsToast" role="status"></div>
+</div>`;
+
+  const wrap = shadow.getElementById('dsWrap');
+  const fabBtn = shadow.getElementById('dsFabBtn');
+  const menu = shadow.getElementById('dsMenu');
+  const toast = shadow.getElementById('dsToast');
+  const chDot = shadow.getElementById('dsChDot');
+  const chipThink = shadow.getElementById('dsChipThink');
+  const chipAi = shadow.getElementById('dsChipAi');
+  let toastTimer = null;
+  let dragging = false;
+  let moved = false;
+  let startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+  function syncThemeAndState() {
+    wrap.classList.toggle('dark', isPageDark());
+    const opts = loadPageOptions();
+    chipThink.classList.toggle('on', opts.includeThinking);
+    chipAi.classList.toggle('on', opts.aiOnly);
+    const st = getStatus();
+    chDot.classList.toggle('dom', st.channel === 'dom');
+    chDot.classList.toggle('none', st.channel === 'none');
+  }
+
+  function showToast(msg, cls = 'ok') {
+    toast.textContent = msg;
+    toast.className = `toast show ${cls}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.className = 'toast';
+    }, 2800);
+  }
+
+  syncThemeAndState();
+
+  chipThink.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const cur = loadPageOptions();
+    savePageOptions({ ...cur, includeThinking: !cur.includeThinking });
+    syncThemeAndState();
+  });
+
+  chipAi.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const cur = loadPageOptions();
+    savePageOptions({ ...cur, aiOnly: !cur.aiOnly });
+    syncThemeAndState();
+  });
+
+  fabBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const rect = host.getBoundingClientRect();
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    origLeft = rect.left;
+    origTop = rect.top;
+    try { fabBtn.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  fabBtn.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!moved && Math.hypot(dx, dy) < 5) return;
+    moved = true;
+    applyFabPosition(host, { left: origLeft + dx, top: origTop + dy });
+  });
+
+  fabBtn.addEventListener('pointerup', () => {
+    if (!dragging) return;
+    dragging = false;
+    if (moved) {
+      const rect = host.getBoundingClientRect();
+      saveFabPosition(rect.left, rect.top);
+    }
+  });
+
+  fabBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (moved) { moved = false; return; }
+    syncThemeAndState();
+    const isOpen = menu.classList.toggle('open');
+    fabBtn.classList.toggle('open', isOpen);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target !== host) {
+      menu.classList.remove('open');
+      fabBtn.classList.remove('open');
+    }
+  });
+
+  shadow.querySelectorAll('[data-act]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const act = btn.getAttribute('data-act');
+      menu.classList.remove('open');
+      fabBtn.classList.remove('open');
+      if (act === 'hide') {
+        setFloatingWidgetVisible(false);
+        return;
+      }
+
+      const opts = loadPageOptions();
+      btn.disabled = true;
+      try {
+        const res = await exportChat(act, opts);
+        if (!res.success) {
+          showToast(res.error || 'Export failed', 'err');
+          return;
+        }
+        if (act === 'copy') {
+          await copyTextInPage(res.content);
+          showToast(t('fabToastCopied', [String(res.count)], zh ? `已复制 ${res.count} 条消息为 Markdown` : `Copied ${res.count} messages as Markdown`), 'ok');
+        } else if (act === 'pdf') {
+          showToast(t('fabToastPdf', undefined, zh ? '已打开打印 / 另存为 PDF' : 'Print / Save as PDF opened'), 'ok');
+        } else {
+          showToast(t('fabToastExported', [res.filename], zh ? `已导出 ${res.filename}` : `Exported ${res.filename}`), 'ok');
+        }
+      } catch (err) {
+        showToast(err.message || 'Export error', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.body.appendChild(host);
+  floatingHost = host;
+
+  // SPA 路由与主题变化监听
+  let lastPath = location.pathname;
+  const syncRouteVisibility = () => {
+    if (location.pathname !== lastPath) {
+      lastPath = location.pathname;
+      updateFloatingDisplay();
+    }
+    wrap.classList.toggle('dark', isPageDark());
+  };
+  window.addEventListener('popstate', syncRouteVisibility);
+  setInterval(syncRouteVisibility, 1200);
 }
 
 // ---- 10. Popup 通信 ----
@@ -1207,11 +2007,22 @@ function getStatus() {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   console.log('[DS Exporter] 收到消息:', request.action);
   if (request.action === 'export') {
-    exportChat(request.format || 'markdown').then(sendResponse);
+    if (request.options) savePageOptions(request.options);
+    exportChat(request.format || 'markdown', request.options || loadPageOptions()).then(sendResponse);
     return true;
   }
   if (request.action === 'downloadFiles') {
     downloadFiles().then(sendResponse);
+    return true;
+  }
+  if (request.action === 'setFloatingVisible') {
+    setFloatingWidgetVisible(!!request.visible);
+    sendResponse({ ok: true, floatingVisible: !isFloatingHidden() });
+    return true;
+  }
+  if (request.action === 'syncOptions') {
+    const saved = savePageOptions(request.options || {});
+    sendResponse({ ok: true, options: saved });
     return true;
   }
   if (request.action === 'getStatus') {
@@ -1222,5 +2033,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   return true;
 });
 
+initFloatingWidget();
 console.log(`[DS Exporter] v${VERSION} Content Script 已加载`);
 console.log('[DS Exporter] 状态:', getStatus());
